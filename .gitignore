@@ -1,0 +1,20 @@
+/.idea/
+*.iml
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.db
+.runtime/
+.deploy.lock
+logs/
+node_modules/
+dist/
+target/
+apps/client/src-tauri/gen/
+.DS_Store
+
+# 环境变量与密钥：只提交示例模板，不提交真实 .env / .env.prod
+.env
+.env.*
+!.env.example

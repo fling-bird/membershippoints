@@ -1,0 +1,90 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: membershippoints_test
+          MYSQL_ROOT_PASSWORD: test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -uroot -ptest"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=3s --health-retries=20
+    env:
+      DATABASE_URL: mysql+pymysql://root:test@127.0.0.1:3306/membershippoints_test?charset=utf8mb4
+      TEST_MYSQL_URL: mysql+pymysql://root:test@127.0.0.1:3306/membershippoints_test?charset=utf8mb4
+      REDIS_URL: redis://127.0.0.1:6379/0
+      JWT_SECRET: ci-only-secret-at-least-32-bytes-long
+      PII_KEY: ci-only-pii-key
+      AUTO_CREATE_SCHEMA: "false"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements.txt}
+      - run: pip install -r requirements.txt
+      - run: alembic upgrade head
+      - run: alembic check
+      - run: pytest
+
+  frontends:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [admin, client]
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm, cache-dependency-path: apps/${{ matrix.app }}/package-lock.json}
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm test --if-present
+      - run: npm run build
+        env:
+          VITE_API_URL: https://ci-preview.invalid
+
+  windows-client:
+    runs-on: windows-latest
+    needs: [backend, frontends]
+    defaults:
+      run:
+        working-directory: apps/client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm, cache-dependency-path: apps/client/package-lock.json}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with: {workspaces: apps/client/src-tauri}
+      - run: npm ci
+      - run: npm run tauri build
+        env:
+          VITE_API_URL: ${{ vars.CLIENT_API_URL || 'https://domainexample.com' }}
+      - name: Installer checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem src-tauri/target/release/bundle -Recurse -File | Where-Object { $_.Extension -in '.msi','.exe' } | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content src-tauri/target/release/bundle/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: membershippoints-windows-installers
+          path: |
+            apps/client/src-tauri/target/release/bundle/msi/*
+            apps/client/src-tauri/target/release/bundle/nsis/*
+            apps/client/src-tauri/target/release/bundle/SHA256SUMS.txt
+

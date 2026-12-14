@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "会员积分客户端-本地测试",
+  "identifier": "com.membershippoints.client.localtest",
+  "build": {
+    "beforeBuildCommand": "npm run build -- --mode test"
+  },
+  "bundle": {
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    }
+  }
+}
